@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ruta y cámaras Medellín</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:16px/1.4 system-ui,sans-serif;color:#10231f}
+body{display:flex;flex-direction:column}
+#panel{background:#00463c;color:#fff;padding:12px 16px}
+#panel.cerca{background:#b3261e}
+#dist{font-size:34px;font-weight:700;line-height:1.1}
+#nombre{font-size:16px}
+#map{flex:1;min-height:0}
+#pie{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#fff;display:grid;gap:8px}
+#fila{display:flex;gap:8px}
+button,label.b,a.b{flex:1;min-height:48px;border:0;border-radius:10px;font:600 16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 10px;cursor:pointer;text-decoration:none}
+button{background:#00463c;color:#fff}
+label.b,a.b{background:#e3ece9;color:#10231f}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input:focus-visible+span,button:focus-visible,a:focus-visible{outline:3px solid #ff6f59}
+#estado{font-size:14px}
+</style>
+</head>
+<body>
+<div id="panel" aria-live="polite"><div id="dist">Sin iniciar</div><div id="nombre">Carga las cámaras y toca Iniciar</div></div>
+<div id="map"></div>
+<div id="pie">
+  <div id="estado">Cámaras cargadas: 0</div>
+  <div id="fila">
+    <a class="b" target="_blank" rel="noopener" href="https://www.google.com/maps/d/kml?mid=1QI4LAVYA56BJeVziE-12yWXDYBc&forcekml=1">1. Descargar cámaras</a>
+    <label class="b"><input type="file" id="kml"><span>2. Cargar archivo</span></label>
+  </div>
+  <button id="ir">3. Iniciar</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ---------- Configuración ----------
+const DESTINO = [6.2152339, -75.5890035];            // CDA AutoSur
+const VIAS = [[6.280359, -75.569295],                // Av. Regional, calzada hacia el sur
+              [6.234876, -75.576186]];               // Autopista Sur, calzada hacia el sur
+const AVISOS = [500, 200];                           // metros antes de la cámara
+const MARGEN_CAMARA = 60;                            // máx. metros entre cámara y ruta
+const DESVIO = 80;                                   // metros para considerar que te saliste
+
+// ---------- Estado ----------
+const $ = id => document.getElementById(id);
+let camaras = [], ruta = null, acum = [], enRuta = [], linea, yo, vigia = null, candado = null;
+let fuera = 0, ultimoCalculo = 0, calculando = false, viasPend = VIAS.slice(), siguiendo = true;
+let hablado = new Set(), ultima = null;
+
+const map = L.map('map').setView([6.257, -75.578], 12);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+const capaCam = L.layerGroup().addTo(map);
+L.circleMarker(DESTINO, {radius: 9, color: '#fff', weight: 2, fillColor: '#00463c', fillOpacity: 1}).addTo(map).bindTooltip('CDA AutoSur');
+map.on('dragstart', () => { siguiendo = false; if (vigia !== null) $('ir').textContent = 'Centrar'; });
+
+// ---------- Geometría ----------
+const KY = 110574, KX = 111320 * Math.cos(6.25 * Math.PI / 180);
+const metros = (a, b) => Math.hypot((a[0] - b[0]) * KY, (a[1] - b[1]) * KX);
+// Proyecta p sobre la ruta: d = distancia a la línea, s = metros recorridos desde el inicio
+function proyectar(p) {
+  let mejor = {d: Infinity, s: 0};
+  for (let i = 0; i < ruta.length - 1; i++) {
+    const a = ruta[i], b = ruta[i + 1];
+    const bx = (b[1] - a[1]) * KX, by = (b[0] - a[0]) * KY, px = (p[1] - a[1]) * KX, py = (p[0] - a[0]) * KY;
+    const l2 = bx * bx + by * by, t = l2 ? Math.max(0, Math.min(1, (px * bx + py * by) / l2)) : 0;
+    const d = Math.hypot(px - t * bx, py - t * by);
+    if (d < mejor.d) mejor = {d, s: acum[i] + t * Math.sqrt(l2)};
+  }
+  return mejor;
+}
+const texto = m => m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km' : Math.max(0, Math.round(m / 10) * 10) + ' m';
+
+// ---------- Cámaras ----------
+function leerKML(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml'), out = [];
+  for (const p of doc.getElementsByTagName('Placemark')) {
+    const c = p.getElementsByTagName('Point')[0]?.getElementsByTagName('coordinates')[0]?.textContent.trim().split(',').map(Number);
+    if (c && isFinite(c[0]) && isFinite(c[1])) out.push({n: p.getElementsByTagName('name')[0]?.textContent.trim() || 'Cámara', p: [c[1], c[0]]});
+  }
+  return out;
+}
+function ponerCamaras(lista) {
+  camaras = lista.map((c, id) => ({...c, id}));
+  hablado.clear();
+  cruzar();
+}
+function cruzar() {
+  enRuta = ruta ? camaras.map(c => ({...c, ...proyectar(c.p)})).filter(c => c.d <= MARGEN_CAMARA).sort((a, b) => a.s - b.s) : [];
+  const ids = new Set(enRuta.map(c => c.id));
+  capaCam.clearLayers();
+  for (const c of camaras) {
+    const e = document.createElement('span'); e.textContent = c.n;
+    L.circleMarker(c.p, {radius: ids.has(c.id) ? 10 : 6, color: '#fff', weight: 2, fillColor: ids.has(c.id) ? '#b3261e' : '#555', fillOpacity: 1}).bindPopup(e).addTo(capaCam);
+  }
+  $('estado').textContent = `Cámaras cargadas: ${camaras.length}` + (ruta && camaras.length ? ` · en tu ruta: ${enRuta.length}` : '');
+}
+$('kml').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const lista = leerKML(await f.text());
+  e.target.value = '';
+  if (!lista.length) { $('estado').textContent = 'Ese archivo no trae cámaras. Usa el que se descarga en el paso 1.'; return; }
+  ponerCamaras(lista);
+  try { localStorage.setItem('camaras', JSON.stringify(lista)); } catch {}
+};
+try { const g = JSON.parse(localStorage.getItem('camaras')); if (g?.length) ponerCamaras(g); } catch {}
+
+// ---------- Ruta ----------
+async function calcular(desde) {
+  if (calculando || Date.now() - ultimoCalculo < 15000) return;
+  calculando = true; ultimoCalculo = Date.now();
+  try {
+    const pts = [desde, ...viasPend, DESTINO].map(p => p[1] + ',' + p[0]).join(';');
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${pts}?overview=full&geometries=geojson`);
+    const j = await r.json();
+    if (j.code !== 'Ok') throw new Error(j.code);
+    ruta = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+    acum = [0]; for (let i = 1; i < ruta.length; i++) acum.push(acum[i - 1] + metros(ruta[i - 1], ruta[i]));
+    if (linea) linea.remove();
+    linea = L.polyline(ruta, {color: '#0a6cff', weight: 6, opacity: .8}).addTo(map).bringToBack();
+    fuera = 0; hablado.clear(); cruzar();
+  } catch { $('estado').textContent = 'No pude calcular la ruta. Reintento en unos segundos.'; }
+  calculando = false;
+}
+
+// ---------- Avisos ----------
+function decir(t) { try { const u = new SpeechSynthesisUtterance(t); u.lang = 'es-CO'; speechSynthesis.speak(u); } catch {} }
+function mostrar(d, n, cerca) { $('dist').textContent = d; $('nombre').textContent = n; $('panel').classList.toggle('cerca', !!cerca); }
+
+function avisar(p) {
+  if (!camaras.length) return mostrar('Sin cámaras', 'Carga el archivo: ahora no hay avisos');
+  let c, m;
+  const q = ruta && proyectar(p);
+  if (q && q.d <= DESVIO) {
+    c = enRuta.find(x => x.s > q.s - 15);
+    if (!c) return mostrar('Sin más cámaras', `Faltan ${texto(acum.at(-1) - q.s)} para llegar`);
+    m = c.s - q.s;
+  } else {                                           // fuera de la ruta: cámara más cercana
+    c = camaras.reduce((a, b) => metros(a.p, p) < metros(b.p, p) ? a : b);
+    m = metros(c.p, p);
+  }
+  mostrar(texto(m), c.n, m <= AVISOS[0]);
+  const nivel = AVISOS.filter(a => m <= a).at(-1);
+  if (nivel && !hablado.has(c.id + ':' + nivel)) {
+    AVISOS.filter(a => a >= nivel).forEach(a => hablado.add(c.id + ':' + a));
+    decir(`Cámara a ${Math.max(10, Math.round(m / 10) * 10)} metros. Respeta el límite de velocidad.`);
+  }
+}
+
+// ---------- GPS ----------
+function posicion(e) {
+  const p = [e.coords.latitude, e.coords.longitude]; ultima = p;
+  if (!yo) yo = L.circleMarker(p, {radius: 10, color: '#fff', weight: 3, fillColor: '#0a6cff', fillOpacity: 1}).addTo(map);
+  yo.setLatLng(p);
+  if (siguiendo) map.setView(p, Math.max(map.getZoom(), 16));
+  while (viasPend.length && (metros(p, viasPend[0]) < 150 || p[0] < viasPend[0][0])) viasPend.shift(); // ya pasó ese punto (va hacia el sur)
+  if (!ruta) calcular(p);
+  else if (e.coords.accuracy < 60) { fuera = proyectar(p).d > DESVIO ? fuera + 1 : 0; if (fuera >= 3) calcular(p); }
+  avisar(p);
+}
+function error(e) {
+  mostrar('Sin GPS', e.code === 1 ? 'Permite la ubicación en el navegador y vuelve a iniciar' : 'Buscando señal…');
+  if (e.code === 1) parar();
+}
+async function pantalla() { try { candado = await navigator.wakeLock.request('screen'); } catch {} }
+function parar() { navigator.geolocation.clearWatch(vigia); vigia = null; candado?.release(); candado = null; $('ir').textContent = '3. Iniciar'; }
+$('ir').onclick = () => {
+  if (vigia !== null) { if (!siguiendo && ultima) { siguiendo = true; map.setView(ultima, 16); $('ir').textContent = 'Detener'; return; } parar(); mostrar('Detenido', 'Toca Iniciar para seguir'); return; }
+  if (!window.isSecureContext || !navigator.geolocation) return mostrar('Sin GPS', 'Abre la app desde un enlace https');
+  viasPend = VIAS.slice(); siguiendo = true; ruta = null; ultimoCalculo = 0;
+  decir('Navegación iniciada'); pantalla(); mostrar('Buscando GPS', 'Espera unos segundos');
+  $('ir').textContent = 'Detener';
+  vigia = navigator.geolocation.watchPosition(posicion, error, {enableHighAccuracy: true, maximumAge: 1000, timeout: 20000});
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && vigia !== null) pantalla(); });
+</script>
+</body>
+</html>
