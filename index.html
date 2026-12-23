@@ -25,15 +25,15 @@ input:focus-visible+span,button:focus-visible,a:focus-visible{outline:3px solid 
 </style>
 </head>
 <body>
-<div id="panel" aria-live="polite"><div id="dist">Sin iniciar</div><div id="nombre">Carga las cámaras y toca Iniciar</div></div>
+<div id="panel" aria-live="polite"><div id="dist">Sin iniciar</div><div id="nombre">Toca Iniciar y permite la ubicación</div></div>
 <div id="map"></div>
 <div id="pie">
   <div id="estado">Cámaras cargadas: 0</div>
   <div id="fila">
-    <a class="b" target="_blank" rel="noopener" href="https://www.google.com/maps/d/kml?mid=1QI4LAVYA56BJeVziE-12yWXDYBc&forcekml=1">1. Descargar cámaras</a>
-    <label class="b"><input type="file" id="kml"><span>2. Cargar archivo</span></label>
+    <a class="b" target="_blank" rel="noopener" href="https://www.google.com/maps/d/kml?mid=1QI4LAVYA56BJeVziE-12yWXDYBc&forcekml=1">Descargar mapa nuevo</a>
+    <label class="b"><input type="file" id="kml"><span>Cargar mapa nuevo</span></label>
   </div>
-  <button id="ir">3. Iniciar</button>
+  <button id="ir">Iniciar</button>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -44,6 +44,90 @@ const VIAS = [[6.280359, -75.569295],                // Av. Regional, calzada ha
 const AVISOS = [500, 200];                           // metros antes de la cámara
 const MARGEN_CAMARA = 60;                            // máx. metros entre cámara y ruta
 const DESVIO = 80;                                   // metros para considerar que te saliste
+
+// Mapa oficial de la Alcaldía, archivo descargado el 23/12/2026. i = figura como inactiva
+const OFICIALES = [
+{"n": "CFD Servientrega ( Cra 49 x Cll 18)", "p": [6.220247, -75.576936], "i": false},
+{"n": "CFD Mall Campestre ( Cra 34 x Cll 16 A Sur)", "p": [6.185881, -75.570048], "i": true},
+{"n": "CFD Castilla ( Cll 89 x Cra 65)", "p": [6.282125, -75.572288], "i": true},
+{"n": "CFD Cementerio Universal ( Cra 65 x Cll 80)", "p": [6.276414, -75.5734948], "i": false},
+{"n": "CFD Transito Medellín - Regional Norte ( Cra 64 x Cll 72)", "p": [6.269774, -75.5715926], "i": true},
+{"n": "CFD Hospital San Vicente ( Cra 51 x Cll 64)", "p": [6.26146, -75.564437], "i": true},
+{"n": "CFD Bulerías ( Diag 74B x Cll 32F)", "p": [6.238589, -75.590723], "i": true},
+{"n": "CFD Simón Bolívar ( Cll 35 x Cra 84)", "p": [6.2443903, -75.6066231], "i": true},
+{"n": "CFD Estación Metro Estadio ( Cra 70 x Cll 47 D)", "p": [6.253189, -75.587901], "i": true},
+{"n": "CFD Teatro América ( Cll 44 x Cra 78)", "p": [6.250171, -75.596988], "i": true},
+{"n": "CFD Colombia x Tenerife (Láser) ( Cll 50 x Cra 55)", "p": [6.2513387, -75.5717544], "i": true},
+{"n": "CFD Tenerífe - Autónoma (Cra 55 x Cll 49)", "p": [6.2504293, -75.5727036], "i": true},
+{"n": "CFD Alpujarra ( Cll 44 x Cra 53 A)", "p": [6.245766, -75.573117], "i": true},
+{"n": "CFD Alpujarra -R ( Cll 44 x Cra 53 )", "p": [6.245686, -75.5734009], "i": false},
+{"n": "CFD La Mota ( Av 80 x Cra 76)", "p": [6.218442, -75.59922], "i": false},
+{"n": "CFD Metroplus Belén ( Cra 76 x Cll 30)", "p": [6.231144, -75.5962884], "i": true},
+{"n": "CFD Fábrica de Licores ( Cll 12Sur x Cra 50FF)", "p": [6.19647, -75.585278], "i": true},
+{"n": "CFD Tugo ( Cra 49 x Cll 17 Sur)", "p": [6.188513, -75.583143], "i": false},
+{"n": "CFD Parque del Poblado ( Cra 43 A x Cll 9)", "p": [6.209794, -75.570815], "i": false},
+{"n": "CFD Monterrey ( Cll 10 x Cra 48)", "p": [6.212981, -75.576593], "i": true},
+{"n": "CFD Exposiciones ( Cll 37 x Cra 51)", "p": [6.238386, -75.573256], "i": false},
+{"n": "CFD Carrefour Apolo - Puente 4 Sur ( Cra 50 x Cll 4 Sur)", "p": [6.202955, -75.580037], "i": false},
+{"n": "CFD Regional Bomberos Caribe ( Cra 64 x Cll 76)", "p": [6.274135, -75.570681], "i": true},
+{"n": "CFD Estación Metro Tricentenario ( Cra 63 x Cll 94 A)", "p": [6.2906222, -75.564909], "i": true},
+{"n": "CFD La Iguana ( Cll 55 x Cra 67B)", "p": [6.2598388, -75.5828127], "i": true},
+{"n": "CFD Vía Túnel de Occidente - Occ / Ori ( Km 7 Tramo +300)", "p": [6.2754147, -75.6377792], "i": false},
+{"n": "CFD Vía Túnel de Occidente - Ori / Occ ( Km 7 Tramo +300)", "p": [6.2752502, -75.6377429], "i": false},
+{"n": "CFD Aeroparque Juan Pablo II ( Cra 70 x Cll 19)", "p": [6.2226798, -75.5919993], "i": false},
+{"n": "CFD Tugo II ( Cra 49 x Cll 17 A Sur)", "p": [6.1897023, -75.5826706], "i": true},
+{"n": "CFD Av. Bolivariana x La 65 ( Cra 66B x Cra 65)", "p": [6.245184, -75.583918], "i": true},
+{"n": "CFD Deprimido de la 33 ( Deprimido Cll 33 – Ori/Occ)", "p": [6.239238, -75.589314], "i": true},
+{"n": "CFD Puente 4 sur (Cra 48 x Cll 4Sur)", "p": [6.2029, -75.5772], "i": true},
+{"n": "CFD San Juan x La 65 (Cll 44 x Cra 65)", "p": [6.2482, -75.5833], "i": true},
+{"n": "CFD Vía Tunel de Occidente Km 4,1 - Occ/Ori", "p": [6.2767, -75.6061], "i": true},
+{"n": "Radar Aguacatala ( Cra 48 x Cll 10Sur)", "p": [6.1967645, -75.578542], "i": false},
+{"n": "Radar La Visitación ( Cra 32 x Cll 5 Sur)", "p": [6.1956441, -75.5660033], "i": false},
+{"n": "Radar Politécnico JIC ( Cra 48 x Cll 7)", "p": [6.2102584, -75.576476], "i": false},
+{"n": "Radar Punto Clave ( Cra 48 x Cll 29)", "p": [6.2307335, -75.5745795], "i": false},
+{"n": "Radar Ivesur (puente Guayabal) ( Cra 52 x Cll 6 Sur)", "p": [6.2044014, -75.587151], "i": false},
+{"n": "Radar Aeroparque ( Cra 70 x Cll 25)", "p": [6.225879, -75.5914611], "i": false},
+{"n": "Radar Terminal Sur ( Cra 65 x Cll 8B)", "p": [6.2154328, -75.5863262], "i": false},
+{"n": "Radar Las Américas (La Motta) ( Diag 75B x Cll 2A)", "p": [6.2134783, -75.5963621], "i": false},
+{"n": "Radar CC Florida ( Cra 65 x Cll 71)", "p": [6.2716778, -75.57549], "i": false},
+{"n": "Radar UNAL ( Cra 65 x Cll 59A)", "p": [6.2641065, -75.5783641], "i": false},
+{"n": "Radar Proenvases ( Cra 64 C x Cal 97A)", "p": [6.2921519, -75.5684205], "i": false},
+{"n": "CFD - Triada Receptora (Láser) - Calle 38 x Carrera 52", "p": [6.2392401, -75.5734594], "i": true},
+{"n": "CFD - 10 hotel - Calle 10 A x Carrera 36", "p": [6.2097039, -75.56575], "i": true},
+{"n": "CFD - Argos - Carrera 50 x Calle 14", "p": [6.2196286, -75.5775317], "i": true},
+{"n": "Radar La Macarena (Autopista Sur x Calle 44A)", "p": [6.2498, -75.5801], "i": false},
+{"n": "Radar Terminal del Norte l (Puente del Mico Avenida del Rio x Cll 77)", "p": [6.2771, -75.57], "i": false},
+{"n": "Radar Terminal del norte II (Av del rio por Cll 77)", "p": [6.2761, -75.5703], "i": false},
+{"n": "CFD Mondongos", "p": [6.209746, -75.568393], "i": false},
+{"n": "CFD Éxito del Poblado", "p": [6.212694, -75.574997], "i": false},
+{"n": "CFD Premium Plaza", "p": [6.228898, -75.57109], "i": false},
+{"n": "CFD Los Almendros", "p": [6.238947, -75.597072], "i": false},
+{"n": "CFD Éxito de la 70", "p": [6.24928, -75.589174], "i": false},
+{"n": "CFD Palos Verdes", "p": [6.261714, -75.556563], "i": false},
+{"n": "CFD Carnevale", "p": [6.231547, -75.57006], "i": false},
+{"n": "CFD Palo x Huevo", "p": [6.244673, -75.566521], "i": false},
+{"n": "CFD Bomba Esso - Las Vegas", "p": [6.218205, -75.575846], "i": false},
+{"n": "CFD Turantioquia", "p": [6.255434, -75.562689], "i": false},
+{"n": "CFD Guayabal", "p": [6.197346, -75.58997], "i": false},
+{"n": "CFD Cristo Rey S-N", "p": [6.206407, -75.586144], "i": false},
+{"n": "CFD Cristo Rey N-S", "p": [6.207168, -75.58608], "i": false},
+{"n": "CFD Campos de paz", "p": [6.207326, -75.589147], "i": false},
+{"n": "CFD Barrio Antioquia", "p": [6.226311, -75.583637], "i": false},
+{"n": "CFD Parque Juanes", "p": [6.2897, -75.570145], "i": false},
+{"n": "CFD Mediterráneo", "p": [6.269188, -75.595306], "i": false},
+{"n": "CFD Doña María", "p": [6.277602, -75.589245], "i": false},
+{"n": "CFD Fátima", "p": [6.231884, -75.586986], "i": false},
+{"n": "CFD Don Quijote", "p": [6.243754, -75.602869], "i": false},
+{"n": "CFD Chuscalito las palmas (Cr 22 por Cl 16 calzada sur)", "p": [6.215941, -75.552547], "i": false},
+{"n": "CFD Sauces(Cl 50 por Cr 65)", "p": [6.256153, -75.581439], "i": false},
+{"n": "CFD Minorista(Cl 57 por Cr 57, sentido norte - sur )", "p": [6.258198, -75.572341], "i": false},
+{"n": "CFD Transversal Superior(Cr 25 por Cl 9A Sur sentido sur - norte)", "p": [6.189708, -75.56084], "i": false},
+{"n": "CFD Las Palmas(Cr 38 por Cl 19 calzada occidental, sentido norte - sur)", "p": [6.222488, -75.565254], "i": false},
+{"n": "CFD Aeroparque Juan Pablo II N-S", "p": [6.223103, -75.59194], "i": false},
+{"n": "CFD Bodegas Olaya(Av. Guayabal)", "p": [6.22011, -75.580229], "i": false},
+{"n": "CFD Zoologico Santa Fe(Avenida Guayabal calzada occidental (vía arteria))", "p": [6.2224, -75.5796], "i": false},
+{"n": "CFD Motomarina ( Cll 50 x Cra 65)", "p": [6.255948, -75.580725], "i": false}
+];
 
 // ---------- Estado ----------
 const $ = id => document.getElementById(id);
@@ -79,7 +163,7 @@ function leerKML(xml) {
   const doc = new DOMParser().parseFromString(xml, 'text/xml'), out = [];
   for (const p of doc.getElementsByTagName('Placemark')) {
     const c = p.getElementsByTagName('Point')[0]?.getElementsByTagName('coordinates')[0]?.textContent.trim().split(',').map(Number);
-    if (c && isFinite(c[0]) && isFinite(c[1])) out.push({n: p.getElementsByTagName('name')[0]?.textContent.trim() || 'Cámara', p: [c[1], c[0]]});
+    if (c && isFinite(c[0]) && isFinite(c[1])) out.push({n: p.getElementsByTagName('name')[0]?.textContent.trim() || 'Cámara', p: [c[1], c[0]], i: /\(inactiva\)/i.test(p.getElementsByTagName('description')[0]?.textContent || '')});
   }
   return out;
 }
@@ -93,8 +177,8 @@ function cruzar() {
   const ids = new Set(enRuta.map(c => c.id));
   capaCam.clearLayers();
   for (const c of camaras) {
-    const e = document.createElement('span'); e.textContent = c.n;
-    L.circleMarker(c.p, {radius: ids.has(c.id) ? 10 : 6, color: '#fff', weight: 2, fillColor: ids.has(c.id) ? '#b3261e' : '#555', fillOpacity: 1}).bindPopup(e).addTo(capaCam);
+    const e = document.createElement('span'); e.textContent = c.n + (c.i ? ' (figura inactiva)' : '');
+    L.circleMarker(c.p, {radius: ids.has(c.id) ? 10 : 6, color: '#fff', weight: 2, fillColor: c.i ? '#9aa5a1' : ids.has(c.id) ? '#b3261e' : '#555', fillOpacity: 1}).bindPopup(e).addTo(capaCam);
   }
   $('estado').textContent = `Cámaras cargadas: ${camaras.length}` + (ruta && camaras.length ? ` · en tu ruta: ${enRuta.length}` : '');
 }
@@ -104,9 +188,10 @@ $('kml').onchange = async e => {
   e.target.value = '';
   if (!lista.length) { $('estado').textContent = 'Ese archivo no trae cámaras. Usa el que se descarga en el paso 1.'; return; }
   ponerCamaras(lista);
-  try { localStorage.setItem('camaras', JSON.stringify(lista)); } catch {}
+  try { localStorage.setItem('camaras2', JSON.stringify(lista)); } catch {}
 };
-try { const g = JSON.parse(localStorage.getItem('camaras')); if (g?.length) ponerCamaras(g); } catch {}
+let guardadas; try { guardadas = JSON.parse(localStorage.getItem('camaras2')); } catch {}
+ponerCamaras(guardadas?.length ? guardadas : OFICIALES);
 
 // ---------- Ruta ----------
 async function calcular(desde) {
@@ -142,11 +227,11 @@ function avisar(p) {
     c = camaras.reduce((a, b) => metros(a.p, p) < metros(b.p, p) ? a : b);
     m = metros(c.p, p);
   }
-  mostrar(texto(m), c.n, m <= AVISOS[0]);
+  mostrar(texto(m), c.n + (c.i ? ' (figura inactiva)' : ''), m <= AVISOS[0]);
   const nivel = AVISOS.filter(a => m <= a).at(-1);
   if (nivel && !hablado.has(c.id + ':' + nivel)) {
     AVISOS.filter(a => a >= nivel).forEach(a => hablado.add(c.id + ':' + a));
-    decir(`Cámara a ${Math.max(10, Math.round(m / 10) * 10)} metros. Respeta el límite de velocidad.`);
+    decir(`${c.i ? 'Cámara que figura inactiva' : 'Cámara'} a ${Math.max(10, Math.round(m / 10) * 10)} metros. Respeta el límite de velocidad.`);
   }
 }
 
@@ -166,7 +251,7 @@ function error(e) {
   if (e.code === 1) parar();
 }
 async function pantalla() { try { candado = await navigator.wakeLock.request('screen'); } catch {} }
-function parar() { navigator.geolocation.clearWatch(vigia); vigia = null; candado?.release(); candado = null; $('ir').textContent = '3. Iniciar'; }
+function parar() { navigator.geolocation.clearWatch(vigia); vigia = null; candado?.release(); candado = null; $('ir').textContent = 'Iniciar'; }
 $('ir').onclick = () => {
   if (vigia !== null) { if (!siguiendo && ultima) { siguiendo = true; map.setView(ultima, 16); $('ir').textContent = 'Detener'; return; } parar(); mostrar('Detenido', 'Toca Iniciar para seguir'); return; }
   if (!window.isSecureContext || !navigator.geolocation) return mostrar('Sin GPS', 'Abre la app desde un enlace https');
